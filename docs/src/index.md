@@ -125,9 +125,9 @@ sbatch gs.slurm
 
 This section continues the ground-state example above with the **same 6×6
 Hubbard Hamiltonian and checkpoint**. Because this model conserves particle
-number, use the normal `:greater` and `:lesser` blocks, not the Gorkov block.
-Each block has `2L = 72` independent states for `L = 36`; the two blocks use
-separate workdirs and can be run independently.
+number, use the `:normal` block, not the Gorkov block. The block has
+`4L = 144` independent states for `L = 36` (creation and annihilation
+families, each evolved backward and forward).
 
 Shared setup (`common_setup.jl`):
 
@@ -152,9 +152,7 @@ gs = load(ckpt, "ψ")
 cp = e_plus(elt, SU2Irrep, U1Irrep; side=:L, filling=filling)
 cm = e_min(elt, SU2Irrep, U1Irrep; side=:L, filling=filling)
 
-block = Symbol(get(ENV, "BLOCK", "greater"))
-block in (:greater, :lesser) || error("BLOCK must be greater or lesser")
-op = block === :greater ? cp : cm
+block = :normal
 times = 0:0.1:100
 D = 8192
 approxalg = myDMRG2(; tol=1e-6, maxiter=50, trunc=truncrank(D))
@@ -164,20 +162,21 @@ workdir = "/bbfs/scratch/username/jobname/gf_split_$(block)"
 gf_path = "/bbfs/fsa/username/jobname/results_$(block)"
 ```
 
-Each `state.jl` call handles one of the 72 states in the selected block:
+Each `state.jl` call handles one of the 144 states:
 
 ```julia
 include("common_setup.jl")
 
 state = parse(Int, ARGS[1])
-dcorrelator_state(gs, H, op;
+dcorrelator_state(gs, H, cp, cm;
     state, block, times, workdir,
     n=3, approxalg, tdvp1, tdvp2,
     disk="/bbfs/scratch/username/environments")
 println("DONE state $state")
 ```
 
-`overlap.jl` reads the same block configuration and writes one normal block:
+`overlap.jl` reads the same block configuration and writes the retarded Green
+function:
 
 ```julia
 include("common_setup.jl")
@@ -255,18 +254,17 @@ the uppercase placeholders with values appropriate for your allocation:
 ```bash
 d="$HOME/jobs/example_hubbard"
 s=1
-block=greater
 partition=CPU_PARTITION
 node=CPU_NODE
 memory=MEMORY_REQUEST
 sbatch --chdir="$d" -J "timesplit_state_${s}" -p "$partition" -w "$node" \
     -c 4 --mem="$memory" \
-    --export="ALL,STATE=${s},BLOCK=${block},USE_MKL=1,OPENBLAS_NUM_THREADS=1" \
+    --export="ALL,STATE=${s},USE_MKL=1,OPENBLAS_NUM_THREADS=1" \
     "$d/state.slurm" "$d"
 ```
 
-On AMD nodes, use `USE_MKL=0` instead. Submit the overlap independently with the
-same `BLOCK` and an appropriate overlap memory request:
+On AMD nodes, use `USE_MKL=0` instead. Submit the overlap independently with
+an appropriate overlap memory request:
 
 ```bash
 partition=GROUP_PARTITION
@@ -274,7 +272,7 @@ node=GROUP_NODE
 overlap_memory=OVERLAP_MEMORY_REQUEST
 sbatch --chdir="$d" -J timesplit_overlap -p "$partition" -w "$node" \
     --qos=QOS_NAME --mem="$overlap_memory" \
-    --export="ALL,BLOCK=${block},USE_MKL=1,OPENBLAS_NUM_THREADS=1" \
+    --export="ALL,USE_MKL=1,OPENBLAS_NUM_THREADS=1" \
     "$d/overlap.slurm" "$d"
 ```
 
@@ -290,7 +288,7 @@ job can look like this:
 
 ```text
 START state 1 | host cpu-node | Julia threads 4 | BLAS LBTConfig(...)
-[state 1/72] bra site 1 on cpu-node | pid 12345 | threads 4
+[state 1/144] bra site 1 on cpu-node | pid 12345 | threads 4
 [state 1] resume from slice 22
 [state 1] slice 23/1001 | t = 2.2 | maxD 8192 | wall 5m, 12s | GC 10.2% | RSS 24.6 GiB
 ...
@@ -310,10 +308,10 @@ The overlap job writes `output/overlap_<jobid>.out`. While a slice is incomplete
 a periodic message such as this is normal:
 
 ```text
-[overlap] waiting for slice 14: 71/72 checkpoints
+[overlap] waiting for slice 14: 143/144 checkpoints
 ```
 
-Once all 72 state checkpoints exist, the overlap is computed and saved:
+Once all 144 state checkpoints exist, the overlap is computed and saved:
 
 ```text
 [overlap] slice 14/1001 | t = 1.3 | wall 18s
@@ -328,8 +326,8 @@ saved, only old consumed checkpoints are removed; the latest two slices per
 state remain available for resume. Therefore a finished run does not retain
 every historical state file. It should have slice 1001 as every state's latest
 checkpoint and all 1001 `meta/pro_NNNN.jld2` records. For this example,
-`gf_xt_greater.jld2` and `gf_xt_lesser.jld2` each have shape
-`(36, 36, 1001)`, and the retarded Green function is their sum.
+`gf_xt_normal.jld2` has shape `(36, 36, 1001)` and is already the retarded
+Green function.
 
 For small or medium systems the direct (non-split) multi-source method
 `dcorrelator(gs, H, op, indices; ...)` is still available, with one

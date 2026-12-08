@@ -29,14 +29,17 @@ function _ts_overlap_tile!(dest, bras, kets)
 end
 
 function _ts_normal_checkpoint_overlap(workdir, r, L, B)
-    dest = zeros(ComplexF64, L, L)
+    dest = ntuple(_ -> zeros(ComplexF64, L, L), 2)
     for ib in 1:B:L
         ir = ib:min(ib + B - 1, L)
-        bras = [_ts_load_state(workdir, r, s) for s in ir]
         for jb in 1:B:L
             jr = jb:min(jb + B - 1, L)
-            kets = [_ts_load_state(workdir, r, L + s) for s in jr]
-            _ts_overlap_tile!(view(dest, ir, jr), bras, kets)
+            creation_bras = [_ts_load_state(workdir, r, s) for s in ir]
+            annihilation_bras = [_ts_load_state(workdir, r, L + s) for s in ir]
+            creation_kets = [_ts_load_state(workdir, r, 2L + s) for s in jr]
+            annihilation_kets = [_ts_load_state(workdir, r, 3L + s) for s in jr]
+            _ts_overlap_tile!(view(dest[1], ir, jr), creation_bras, creation_kets)
+            _ts_overlap_tile!(view(dest[2], ir, jr), annihilation_bras, annihilation_kets)
         end
     end
     return dest
@@ -67,9 +70,9 @@ function _ts_assemble_slice(raw, block, gsenergy, t)
         gf = zeros(ComplexF64, 2L, 2L, 1)
         _ts_gorkov_assemble!(gf, raw, 1, gsenergy, t)
     else
-        L = size(raw, 1)
+        L = size(raw[1], 1)
         gf = zeros(ComplexF64, L, L, 1)
-        _ts_assemble!(gf, raw, 1, block, gsenergy, t)
+        _ts_normal_assemble!(gf, raw, 1, gsenergy, t)
     end
     return reshape(gf, size(gf, 1), size(gf, 2))
 end
@@ -96,7 +99,8 @@ function _ts_retire_states!(workdir, overlapped, nstates, nrec, retention)
 end
 
 function _ts_collect_gf(workdir, cfg, prefix)
-    gf = zeros(ComplexF64, cfg.nsource, cfg.nsource, prefix)
+    gfdim = cfg.block === :gorkov ? 2cfg.L : cfg.L
+    gf = zeros(ComplexF64, gfdim, gfdim, prefix)
     for r in 1:prefix
         gf[:, :, r] = jldopen(_ts_gf_slice_file(workdir, r), "r") do io
             read(io, "pro")
@@ -127,8 +131,8 @@ end
 
 Standalone overlap job for checkpoints written by [`dcorrelator_state`](@ref).
 It reads `meta/config.jld2`, finds consecutive slices for which every state
-checkpoint exists, computes the normal or four-block Gorkov overlaps, and saves
-each assembled slice atomically under `meta/pro_NNNN.jld2`.
+checkpoint exists, computes the two diagonal (normal) or four-block (Gorkov)
+overlaps, and saves each assembled slice atomically under `meta/pro_NNNN.jld2`.
 
 State jobs never wait for this function. With `once = false` (the default), the
 call polls until all slices are complete, writes the combined `gf_split_...jld2`
@@ -140,8 +144,8 @@ After each overlap is safely saved, old checkpoints may be deleted. `retention =
 2` keeps the latest two checkpoints of each state and never removes a slice whose
 overlap has not been saved. Run only one overlap job per `workdir`.
 
-`overlap_block` bounds each loaded tile; Gorkov tiles load creation and
-annihilation families together and share each loaded tile across all four blocks.
+`overlap_block` bounds each loaded tile; tiles load creation and annihilation
+families together, and Gorkov shares each loaded tile across all four blocks.
 `poll_interval` is in seconds. Logs are not used to determine data readiness.
 """
 function dcorrelator_overlap(workdir::AbstractString;

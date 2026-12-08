@@ -68,18 +68,20 @@ function _ts_load_state(workdir, r, s)
 end
 
 """
-    dcorrelator_state(gs, H, op; state, block, anomalous=nothing,
+    dcorrelator_state(gs, H, op, anomalous; state, block,
                       times=0:0.05:5.0, workdir, kwargs...) -> Int
 
 Evolve exactly one time-split state and checkpoint every recorded slice under
 `workdir`. The call is independent of every other state: it launches no worker
 processes, computes no overlaps, and never waits for other jobs.
 
-For a normal block, `state = 1:L` selects the backward-evolving bras and
-`state = L+1:2L` the forward-evolving kets. For `block = :gorkov`, creation and
-annihilation sources occupy `1:L` and `L+1:2L`; the four families are therefore
-creation bras, annihilation bras, creation kets, and annihilation kets over
-`state = 1:4L`. Pass `anomalous` exactly for `:gorkov`.
+Both blocks use the same `4L` states: creation and annihilation sources occupy
+`1:L` and `L+1:2L` within each family, so `state = 1:4L` covers creation bras,
+annihilation bras, creation kets, and annihilation kets. The blocks differ only
+in what the standalone overlap consumer assembles: `block = :normal` produces
+just the retarded Green's function (the G11 block), while `block = :gorkov`
+produces the full Nambu matrix. `anomalous` is the annihilation operator (e.g.
+`e_min(...)`); both blocks need it.
 
 `times`, `record_indices`, `n`, and `L` are guarded by `meta/config.jld2`.
 Model, ground-state, operator, and algorithm choices follow the `workdir` and
@@ -91,10 +93,9 @@ remains single-threaded by default; `hamiltonian_threads` controls the internal
 Hamiltonian fan-out and defaults to `Threads.nthreads()`.
 """
 function dcorrelator_state(gs::FiniteNormalMPS, H::MPOHamiltonian,
-                           op::AbstractTensorMap;
+                           op::AbstractTensorMap, anomalous::AbstractTensorMap;
                            state::Integer,
                            block::Symbol,
-                           anomalous::Union{Nothing,AbstractTensorMap}=nothing,
                            times::AbstractVector=0:0.05:5.0,
                            workdir::AbstractString,
                            chargedmps_path::Union{Nothing,AbstractString}=nothing,
@@ -106,10 +107,8 @@ function dcorrelator_state(gs::FiniteNormalMPS, H::MPOHamiltonian,
                            tdvp2=myTDVP2(; trunc=truncerror(; rtol=1e-3)),
                            hamiltonian_threads::Integer=Threads.nthreads(),
                            verbose::Bool=true)
-    block in (:greater, :lesser, :gorkov) || throw(ArgumentError(
-        "block must be :greater, :lesser or :gorkov, got :$block"))
-    (block === :gorkov) == !isnothing(anomalous) || throw(ArgumentError(
-        "block = :gorkov requires anomalous; normal blocks do not accept it"))
+    block in (:normal, :gorkov) || throw(ArgumentError(
+        "block must be :normal or :gorkov, got :$block"))
     hamiltonian_threads >= 1 || throw(ArgumentError("hamiltonian_threads must be >= 1"))
     L = length(H)
     nstates = 2_ts_nsource(L, block)

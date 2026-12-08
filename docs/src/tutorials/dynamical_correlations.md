@@ -324,22 +324,19 @@ operator sandwich are evolved to `t/2`, so every state is only evolved up to
 `tmax/2`, halving the peak entanglement and the accumulated truncation error:
 
 ```julia
-gf_greater = dcorrelator(gs, H, cp; block = :greater, times, ...)
-gf_lesser  = dcorrelator(gs, H, cm; block = :lesser,  times, ...)
-gfxt = gf_greater .+ gf_lesser
+gfxt = dcorrelator(gs, H, cp, cm; block = :normal, times, ...)
 ```
 
 The phase/conjugation conventions match the direct method exactly, so the
-retarded combination is assembled as before. Each normal call computes one
-block and the full `length(H) × length(H)` matrix of site pairs at every
-recorded slice; the two blocks are fully independent and can run as separate jobs.
+returned array is already the retarded Green's function — no greater/lesser
+post-summation is needed. The full `length(H) × length(H)` matrix of site
+pairs is computed at every recorded slice.
 
-For a full Nambu Green's function, evolve the creation and annihilation
-families together:
+For a full Nambu Green's function, compute the anomalous cross overlaps on top
+of the same creation and annihilation state families:
 
 ```julia
-gf_gorkov = dcorrelator(gs, H, cp;
-    block = :gorkov, anomalous = cm, times, ...)
+gf_gorkov = dcorrelator(gs, H, cp, cm; block = :gorkov, times, ...)
 ```
 
 This returns a `2length(H) × 2length(H) × length(times)` array. Normal and
@@ -353,15 +350,17 @@ The `dcorrelator` call above is the in-process threaded implementation. For
 production runs, use one independent process per state instead:
 
 ```julia
-dcorrelator_state(gs, H, cp;
-    state = 1, block = :gorkov, anomalous = cm,
+dcorrelator_state(gs, H, cp, cm;
+    state = 1, block = :gorkov,
     times, workdir = "/shared/scratch/gorkov",
     n = 3, approxalg, tdvp1, tdvp2)
 ```
 
-A normal block has `2L` states; a Gorkov calculation has `4L`. Gorkov state IDs
-are creation bras `1:L`, annihilation bras `L+1:2L`, creation kets `2L+1:3L`,
-and annihilation kets `3L+1:4L`. Each job resumes from its own latest
+Both blocks use the same `4L` states; state IDs are creation bras `1:L`,
+annihilation bras `L+1:2L`, creation kets `2L+1:3L`, and annihilation kets
+`3L+1:4L`. The blocks differ only in which overlaps the consumer assembles:
+`:normal` produces just the retarded Green's function (the G11 block),
+`:gorkov` the full Nambu matrix. Each job resumes from its own latest
 checkpoint and never waits for another state or for the overlap job.
 
 Run one standalone overlap job on the same shared directory:

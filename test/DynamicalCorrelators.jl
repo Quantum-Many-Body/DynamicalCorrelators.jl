@@ -912,7 +912,7 @@ end
             tdvp1=tdvp1, tdvp2=tdvp2, save=false, verbose=false)
         gc = dcorrelator(gs, Hg, cp, 1; anomalous=cm, kwargs...)
         ga = dcorrelator(gs, Hg, cm, Lg + 1; anomalous=cp, kwargs...)
-        split = dcorrelator(gs, Hg, cp; block=:gorkov, anomalous=cm,
+        split = dcorrelator(gs, Hg, cp, cm; block=:gorkov,
             kwargs..., parallel_charged=2, parallel_tdvp2=2, parallel_tdvp1=2)
         @test maximum(abs, split[1:Lg, 1, :] .- (gc.G11 .+ ga.G11)) < 5e-7
         @test maximum(abs, split[1:Lg, Lg + 1, :] .- (gc.G12 .- ga.G12)) < 5e-7
