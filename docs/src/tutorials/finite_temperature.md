@@ -66,7 +66,7 @@ using DynamicalCorrelators
 N = 12
 filling = (1, 1)
 H = hubbard(Float64, SU2Irrep, U1Irrep, FiniteChain(N);
-    t = 1.0, U = 8.0, filling = filling)
+    t = -1.0, U = 8.0, filling = filling)
 
 rho0 = identityMPS(H)
 ```

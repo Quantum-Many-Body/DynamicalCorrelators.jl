@@ -65,7 +65,8 @@ set_threaded_hamiltonian!(Threads.nthreads())
 coords = snake_2D([[1.0, 0.0], [0.0, 1.0]], vcat([[2,2,2,2,2,1,-2,-2,-2,-2,-2,1] for _ in 1:3]...)[1:end-1])
 lattice = Lattice(coords...)
 elt = Float64
-t, u, filling = 1.0, 8.0, (1, 1)
+# `t` is the signed hopping coefficient; no hidden minus is applied.
+t, u, filling = -1.0, 8.0, (1, 1)
 H = hubbard(elt, SU2Irrep, U1Irrep, Custom(lattice); t=t, U=u, filling=filling)
 
 tag = "hubbard_L=$(length(H))_t=$(t)_U=$(u)"
@@ -139,7 +140,7 @@ using TensorKit, MPSKit, DynamicalCorrelators, QuantumLattices
 using JLD2: load, save
 
 elt = Float64
-t, u, filling = 1.0, 8.0, (1, 1)
+t, u, filling = -1.0, 8.0, (1, 1)
 coords = snake_2D([[1.0, 0.0], [0.0, 1.0]],
     vcat([[2,2,2,2,2,1,-2,-2,-2,-2,-2,1] for _ in 1:3]...)[1:end-1])
 lattice = Lattice(coords...)

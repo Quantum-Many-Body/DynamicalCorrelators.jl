@@ -294,11 +294,11 @@ end
     t = Hopping(:t, -1.0, 1)
     U = Hubbard(:U, 8.0)
     H₁ = hamiltonian((t, U), lattice₁, hilbert; neighbors=1)
-    H₂ = hubbard(Float64, U1Irrep, U1Irrep, FiniteStrip(2, 4); t=1.0, U=8.0, mu=0.0, filling=(1,1))
+    H₂ = hubbard(Float64, U1Irrep, U1Irrep, FiniteStrip(2, 4); t=-1.0, U=8.0, mu=0.0, filling=(1,1))
     @test H₁ ≈ H₂
     lattice₂ = Lattice(unitcell, (2, 2), ('p', 'o'))
     H₃ = hamiltonian((t, U), lattice₂, hilbert; neighbors=1)
-    H₄ = hubbard(Float64, U1Irrep, U1Irrep, FiniteCylinder(2, 4); t=1.0, U=8.0, mu=0.0, filling=(1,1))
+    H₄ = hubbard(Float64, U1Irrep, U1Irrep, FiniteCylinder(2, 4); t=-1.0, U=8.0, mu=0.0, filling=(1,1))
     @test H₃ ≈ H₄
 
     @testset "singlet pairing normalization" begin

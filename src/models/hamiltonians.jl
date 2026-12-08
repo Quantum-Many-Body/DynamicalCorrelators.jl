@@ -1,15 +1,15 @@
 #pre-defined Hamiltonians
 """
-    hubbard(elt::Type{<:Number}, ::Type{U1Irrep}, ::Type{U1Irrep}, lattice=InfiniteChain(1); t=1.0, U=1.0, mu=0.0, filling=(1,1))
+    hubbard(elt::Type{<:Number}, ::Type{U1Irrep}, ::Type{U1Irrep}, lattice=InfiniteChain(1); t=-1.0, U=1.0, mu=0.0, filling=(1,1))
     fℤ₂ × U(1) × U(1) single-band Hubbard model
 """
-function hubbard(elt::Type{<:Number}, ::Type{U1Irrep}, ::Type{U1Irrep}, lattice::MLattice; t=1.0, U=1.0, mu=0.0, filling=(1,1))
+function hubbard(elt::Type{<:Number}, ::Type{U1Irrep}, ::Type{U1Irrep}, lattice::MLattice; t=-1.0, U=1.0, mu=0.0, filling=(1,1))
     hoppings = hopping(elt, U1Irrep, U1Irrep;filling=filling)
     interaction = onsiteCoulomb(elt, U1Irrep, U1Irrep; filling=filling)
     numbers = number(elt, U1Irrep, U1Irrep; filling=filling)
     return @mpoham begin
         sum(nearest_neighbours(lattice)) do (i, j)
-            return -t*hoppings{i,j}
+            return t*hoppings{i,j}
         end +
         sum(vertices(lattice)) do i
             return U*interaction{i} - mu*numbers{i}
@@ -18,16 +18,16 @@ function hubbard(elt::Type{<:Number}, ::Type{U1Irrep}, ::Type{U1Irrep}, lattice:
 end
 
 """
-    hubbard(elt::Type{<:Number}, ::Type{SU2Irrep}, ::Type{U1Irrep}, lattice=InfiniteChain(1); t=1.0, U=1.0, mu=0.0, filling=(1,1))
+    hubbard(elt::Type{<:Number}, ::Type{SU2Irrep}, ::Type{U1Irrep}, lattice=InfiniteChain(1); t=-1.0, U=1.0, mu=0.0, filling=(1,1))
     fℤ₂ × SU(2) × U(1) single-band Hubbard model
 """
-function hubbard(elt::Type{<:Number}, ::Type{SU2Irrep}, ::Type{U1Irrep}, lattice::MLattice; t=1.0, U=1.0, mu=0.0, filling=(1,1))
+function hubbard(elt::Type{<:Number}, ::Type{SU2Irrep}, ::Type{U1Irrep}, lattice::MLattice; t=-1.0, U=1.0, mu=0.0, filling=(1,1))
     hoppings = hopping(elt, SU2Irrep, U1Irrep; filling=filling)
     interaction = onsiteCoulomb(elt, SU2Irrep, U1Irrep; filling=filling)
     numbers = number(elt, SU2Irrep, U1Irrep; filling=filling)
     return @mpoham begin
         sum(nearest_neighbours(lattice)) do (i, j)
-            return -t*hoppings{i,j}
+            return t*hoppings{i,j}
         end +
         sum(vertices(lattice)) do i
             return U*interaction{i} - mu*numbers{i}
@@ -36,16 +36,16 @@ function hubbard(elt::Type{<:Number}, ::Type{SU2Irrep}, ::Type{U1Irrep}, lattice
 end
 
 """
-    hubbard(elt::Type{<:Number}, ::Type{SU2Irrep}, lattice=InfiniteChain(1); t=1.0, U=1.0, mu=0.0)
+    hubbard(elt::Type{<:Number}, ::Type{SU2Irrep}, lattice=InfiniteChain(1); t=-1.0, U=1.0, mu=0.0)
     fℤ₂ × SU(2) single-band Hubbard model
 """
-function hubbard(elt::Type{<:Number}, ::Type{SU2Irrep}, lattice::MLattice; t=1.0, U=1.0, mu=0.0)
+function hubbard(elt::Type{<:Number}, ::Type{SU2Irrep}, lattice::MLattice; t=-1.0, U=1.0, mu=0.0)
     hoppings = hopping(elt, SU2Irrep)
     interaction = onsiteCoulomb(elt, SU2Irrep)
     numbers = number(elt, SU2Irrep)
     return @mpoham begin
         sum(nearest_neighbours(lattice)) do (i, j)
-            return -t*hoppings{i,j}
+            return t*hoppings{i,j}
         end +
         sum(vertices(lattice)) do i
             return U*interaction{i} - mu*numbers{i}
@@ -54,17 +54,17 @@ function hubbard(elt::Type{<:Number}, ::Type{SU2Irrep}, lattice::MLattice; t=1.0
 end
 
 """
-    extended_hubbard(elt::Type{<:Number}, ::Type{SU2Irrep}, ::Type{U1Irrep}, lattice=InfiniteChain(1); t=1.0, U=1.0, mu=0.0, filling=(1,1))
+    extended_hubbard(elt::Type{<:Number}, ::Type{SU2Irrep}, ::Type{U1Irrep}, lattice=InfiniteChain(1); t=-1.0, U=1.0, mu=0.0, filling=(1,1))
     fℤ₂ × SU(2) × U(1) single-band Hubbard model
 """
-function extended_hubbard(elt::Type{<:Number}, ::Type{SU2Irrep}, ::Type{U1Irrep}, lattice::MLattice; t=1.0, U=1.0, V=0.5, mu=0.0, filling=(1,1))
+function extended_hubbard(elt::Type{<:Number}, ::Type{SU2Irrep}, ::Type{U1Irrep}, lattice::MLattice; t=-1.0, U=1.0, V=0.5, mu=0.0, filling=(1,1))
     hoppings = hopping(elt, SU2Irrep, U1Irrep; filling=filling)
     interaction = onsiteCoulomb(elt, SU2Irrep, U1Irrep; filling=filling)
     interaction2 = neiborCoulomb(elt, SU2Irrep, U1Irrep; filling=filling)
     numbers = number(elt, SU2Irrep, U1Irrep; filling=filling)
     return @mpoham begin
         sum(nearest_neighbours(lattice)) do (i, j)
-            return -t*hoppings{i,j} + V*interaction2{i,j}
+            return t*hoppings{i,j} + V*interaction2{i,j}
         end +
         sum(vertices(lattice)) do i
             return U*interaction{i} - mu*numbers{i}
@@ -78,7 +78,7 @@ end
     fℤ₂ × SU(2) × U(1)  Hubbard model
 """
 function hubbard(elt::Type{<:Number}, ::Type{SU2Irrep}, ::Type{U1Irrep},
-                        lattice::CustomLattice; t=1.0, t2=0.0, th=0.0, th2=0.0, U=6.0, mu=0.0, filling=(1,1))
+                        lattice::CustomLattice; t=-1.0, t2=0.0, th=0.0, th2=0.0, U=6.0, mu=0.0, filling=(1,1))
     hop1 = cdagc(elt, SU2Irrep, U1Irrep; filling=filling)
     hop2 = ccdag(elt, SU2Irrep, U1Irrep; filling=filling)
     onc = onsiteCoulomb(elt, SU2Irrep, U1Irrep; filling=filling)
@@ -92,7 +92,7 @@ end
 
 """
     hubbard(elt::Type{<:Number}, ::Type{SU2Irrep}, ::Type{SU2Irrep},
-                    lattice::CustomLattice; t=1.0, t2=0.0, th=0.0, th2=0.0,
+                    lattice::CustomLattice; t=-1.0, t2=0.0, th=0.0, th2=0.0,
                     U=6.0, mu=U/2, s=:auto)
     fℤ₂ × SU(2) spin × SU(2) charge particle-hole-symmetric Hubbard model
 
@@ -101,7 +101,7 @@ filling. `s` supplies one eta phase per MPS site, or `:auto` for bipartite
 coloring. Every nonzero hopping is checked against `s[i]+s[j]==0`.
 """
 function hubbard(elt::Type{<:Number}, ::Type{SU2Irrep}, ::Type{SU2Irrep},
-                        lattice::CustomLattice; t=1.0, t2=0.0, th=0.0, th2=0.0,
+                        lattice::CustomLattice; t=-1.0, t2=0.0, th=0.0, th2=0.0,
                         U=6.0, mu=U/2, s=:auto)
     all(isreal, (t, t2, th, th2, U, mu)) ||
         throw(ArgumentError("SU2×SU2 Hubbard currently requires real parameters"))
@@ -433,18 +433,18 @@ function hubbard_bilayer_2band_terms(lattice; hop, onc, num, nbc, sf, ph, sld=0,
     return terms
 end
 """
-    kitaev_hubbard(elt::Type{<:Number}, ::Type{U1Irrep}, ::Type{U1Irrep}, lattice=FiniteChain(1); t=1.0, tz=0.0, U=1.0, mu=0.0, filling=(1,1))
+    kitaev_hubbard(elt::Type{<:Number}, ::Type{U1Irrep}, ::Type{U1Irrep}, lattice=FiniteChain(1); t=-1.0, tz=0.0, U=1.0, mu=0.0, filling=(1,1))
 
 Construct a fℤ₂ × U(1) × U(1) 1d-Chain Kitaev-Hubbard model without pairing terms.
 """
-function kitaev_hubbard(elt::Type{<:Number}, ::Type{U1Irrep}, ::Type{U1Irrep}, lattice=FiniteChain(1); t=1.0, tz=0.0, U=1.0, mu=0.0, filling=(1,1))
+function kitaev_hubbard(elt::Type{<:Number}, ::Type{U1Irrep}, ::Type{U1Irrep}, lattice=FiniteChain(1); t=-1.0, tz=0.0, U=1.0, mu=0.0, filling=(1,1))
     hoppings = hopping(elt, U1Irrep, U1Irrep;filling=filling)
     σz_hoppings = σz_hopping(elt, U1Irrep, U1Irrep;filling=filling)
     interaction = onsiteCoulomb(elt, U1Irrep, U1Irrep; filling=filling)
     numbers = number(elt, U1Irrep, U1Irrep; filling=filling)
     return @mpoham begin
         sum(nearest_neighbours(lattice)) do (i, j)
-            return (-t*hoppings{i,j} - tz*σz_hoppings{i,j})/2
+            return (t*hoppings{i,j} - tz*σz_hoppings{i,j})/2
         end +
         sum(vertices(lattice)) do i
             return U*interaction{i} - mu*numbers{i}

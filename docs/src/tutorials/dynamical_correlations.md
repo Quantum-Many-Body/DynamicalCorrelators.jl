@@ -66,7 +66,7 @@ using DynamicalCorrelators
 N = 24
 filling = (1, 1)
 H = hubbard(Float64, SU2Irrep, U1Irrep, FiniteChain(N);
-    t = 1.0, U = 8.0, filling = filling)
+    t = -1.0, U = 8.0, filling = filling)
 
 psi0 = randFiniteMPS(ComplexF64, SU2Irrep, U1Irrep, N; filling)
 gs, envs, eps = dmrg2(psi0, H, [128, 256, 512])

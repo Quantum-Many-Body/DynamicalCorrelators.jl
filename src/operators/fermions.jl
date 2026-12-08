@@ -700,7 +700,9 @@ end
 Return the complete Hermitian hopping operator for a bond whose left and right
 sites carry the eta phases in the two-element tuple `s`. The four-component
 electron IROP already includes the Hermitian-conjugate terms, so no additional
-h.c. term should be added.
+h.c. term should be added. The leading minus converts the canonical dual-IROP
+contraction to the ordinary positive hopping convention; it is not a model-level
+minus sign applied to `t`.
 """
 function hopping(elt::Type{<:Number}, ::Type{SU2Irrep}, ::Type{SU2Irrep}; s=(1,-1))
     length(s) == 2 || throw(ArgumentError("`s` must contain the two bond-site phases"))

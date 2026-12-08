@@ -26,12 +26,15 @@ N = 24
 filling = (1, 1)
 
 H = hubbard(Float64, SU2Irrep, U1Irrep, FiniteChain(N);
-    t = 1.0,
+    t = -1.0,
     U = 8.0,
     mu = 0.0,
     filling = filling,
 )
 ```
+
+The hopping coefficient is used literally, with no hidden minus sign. Use
+`t=-1.0` for the conventional Hubbard term `-t*(c†_i c_j + h.c.)`.
 
 For custom Abelian models, construct the Hamiltonian through QuantumLattices and
 then call `hamiltonian(...)`. That route is useful for arbitrary neighbor lists

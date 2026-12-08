@@ -25,7 +25,7 @@ N = 32
 filling = (1, 1)
 
 H = hubbard(Float64, SU2Irrep, U1Irrep, FiniteChain(N);
-    t = 1.0, U = 8.0, filling = filling)
+    t = -1.0, U = 8.0, filling = filling)
 
 ψ0 = randFiniteMPS(ComplexF64, SU2Irrep, U1Irrep, N; filling)
 truncdims = [128, 256, 512, 1024]
@@ -168,7 +168,7 @@ For translation-invariant systems, use MPSKit's `IDMRG`/`IDMRG2` directly:
 using MPSKitModels: InfiniteChain
 
 H∞ = hubbard(Float64, SU2Irrep, U1Irrep, InfiniteChain(2);
-    t = 1.0, U = 8.0, filling = filling)
+    t = -1.0, U = 8.0, filling = filling)
 
 ψ∞ = randInfiniteMPS(ComplexF64, SU2Irrep, U1Irrep, 2; filling)
 gs∞, envs∞, ϵ∞ = find_groundstate(ψ∞, H∞, IDMRG2(; trunc = truncrank(512)))
