@@ -1153,7 +1153,7 @@ function su2su2_test_cases()
     )
 end
 
-function su2su2_dmrg(coords, phases)
+function su2su2_dmrg(coords, phases; return_state=false)
     custom = Custom(Lattice(coords...))
     N = length(coords)
     H = hubbard(Float64, SU2Irrep, SU2Irrep, custom; t=-1.0, U=8.0, s=phases)
@@ -1162,7 +1162,43 @@ function su2su2_dmrg(coords, phases)
     alg = DynamicalCorrelators._default_alg_eigsolve(48; tol=1e-10, eager=false)
     ψ, envs, E = dmrg2!(ψ0, H, [32, 64, 128, 256]; save=false, verbose=false,
         alg_eigsolve=alg, etol=1e-10, max_tailsweeps=20)
-    return E
+    return return_state ? (ψ, E) : E
+end
+
+function _corr_matrix(gs, left, right)
+    L = length(gs)
+    return [correlator(gs, left, right, (i,), (j,)) for i in 1:L, j in 1:L]
+end
+
+function _dot_matrix(gs, op)
+    states = [chargedMPS(op, gs, i) for i in 1:length(gs)]
+    return [dot(states[i], states[j]) for i in 1:length(gs), j in 1:length(gs)]
+end
+
+function _fermion_correlation_data(gs, symmetry; spin=nothing)
+    filling = (1, 1)
+    if symmetry === :u1u1
+        cpl = e_plus(ComplexF64, U1Irrep, U1Irrep; side=:L, spin, filling)
+        cmr = e_min(ComplexF64, U1Irrep, U1Irrep; side=:R, spin, filling)
+        cml = e_min(ComplexF64, U1Irrep, U1Irrep; side=:L, spin, filling)
+        cpr = e_plus(ComplexF64, U1Irrep, U1Irrep; side=:R, spin, filling)
+    elseif symmetry === :su2u1
+        cpl = e_plus(ComplexF64, SU2Irrep, U1Irrep; side=:L, filling)
+        cmr = e_min(ComplexF64, SU2Irrep, U1Irrep; side=:R, filling)
+        cml = e_min(ComplexF64, SU2Irrep, U1Irrep; side=:L, filling)
+        cpr = e_plus(ComplexF64, SU2Irrep, U1Irrep; side=:R, filling)
+    else
+        cpl = e_plus(ComplexF64, SU2Irrep, SU2Irrep; side=:L)
+        cmr = e_min(ComplexF64, SU2Irrep, SU2Irrep; side=:R)
+        cml = e_min(ComplexF64, SU2Irrep, SU2Irrep; side=:L)
+        cpr = e_plus(ComplexF64, SU2Irrep, SU2Irrep; side=:R)
+    end
+    return (
+        Gc=_corr_matrix(gs, cpl, cmr),
+        Ac=_corr_matrix(gs, cml, cpr),
+        Gd=_dot_matrix(gs, cml),
+        Ad=_dot_matrix(gs, cpl),
+    )
 end
 
 function su2su2_ed(coords)
@@ -1189,11 +1225,66 @@ end
             @test qbonds == Set((min(i, j), max(i, j)) for (i, j) in mbonds)
 
             Eed = su2su2_ed(coords)
-            E = su2su2_dmrg(coords, phases)
+            gs_ss, E = su2su2_dmrg(coords, phases; return_state=true)
             error = abs(E - Eed)
             @test isapprox(Eed, reference; atol=1e-10, rtol=1e-12)
             @test isapprox(E, Eed; atol=1e-10, rtol=1e-12)
             @printf("SU2SU2 %-9s N=%d U=8 |ΔE|=%.2e\n", name, N, error)
+
+            if name === :chain
+                @testset "correlator and charged-state relations" begin
+                    alg = DynamicalCorrelators._default_alg_eigsolve(48; tol=1e-10, eager=false)
+                    custom = Custom(Lattice(coords...))
+                    Hsu = hubbard(Float64, SU2Irrep, U1Irrep, custom;
+                        t=-1.0, U=8.0, mu=4.0, filling=(1, 1))
+                    ψsu = randFiniteMPS(ComplexF64, SU2Irrep, U1Irrep, N; md=10, filling=(1, 1))
+                    gs_su, envs_su, Esu = dmrg2!(ψsu, Hsu, [32, 64, 128, 256];
+                        save=false, verbose=false, alg_eigsolve=alg,
+                        etol=1e-10, max_tailsweeps=20)
+
+                    hilbert = Hilbert(site => Fock{:f}(1, 2) for site in 1:N)
+                    terms = (Hopping(:t, -1.0, 1), Hubbard(:U, 8.0), Onsite(:mu, -4.0))
+                    Hu1 = hamiltonian(terms, custom.lattice, hilbert; filling=(1, 1))
+                    ψu1 = randFiniteMPS(ComplexF64, U1Irrep, U1Irrep, N; md=10, filling=(1, 1))
+                    gs_u1, envs_u1, Eu1 = dmrg2!(ψu1, Hu1, [32, 64, 128, 256];
+                        save=false, verbose=false, alg_eigsolve=alg,
+                        etol=1e-10, max_tailsweeps=20)
+                    @test isapprox(Esu, E; atol=ED_TOL_OBS)
+                    @test isapprox(Eu1, E; atol=ED_TOL_OBS)
+
+                    up = _fermion_correlation_data(gs_u1, :u1u1; spin=:up)
+                    down = _fermion_correlation_data(gs_u1, :u1u1; spin=:down)
+                    u1 = (;
+                        Gc=up.Gc + down.Gc,
+                        Ac=up.Ac + down.Ac,
+                        Gd=up.Gd + down.Gd,
+                        Ad=up.Ad + down.Ad,
+                    )
+                    su = _fermion_correlation_data(gs_su, :su2u1)
+                    ss = _fermion_correlation_data(gs_ss, :su2su2)
+
+                    # U1U1 spin summation gives the SU2U1 multiplet result.
+                    for field in (:Gc, :Ac, :Gd, :Ad)
+                        @test isapprox(getfield(u1, field), getfield(su, field); atol=ED_TOL_OBS)
+                    end
+
+                    # The charged-state dot and the tensor correlator share the
+                    # fermionic exchange sign: Gc=Gd and Ac=-Ad.
+                    for data in (u1, su)
+                        @test isapprox(data.Gc, data.Gd; atol=ED_TOL_OBS)
+                        @test isapprox(data.Ac, -data.Ad; atol=ED_TOL_OBS)
+                    end
+                    @test isapprox(ss.Gc, ss.Gd; atol=ED_TOL_OBS)
+                    @test isapprox(ss.Ac, ss.Ad; atol=ED_TOL_OBS)
+
+                    # The full SU2SU2 IROP overlap is Gd+Ad, equivalently
+                    # Gc-Ac with the current tensor-correlator convention.
+                    @test isapprox(ss.Gd, su.Gd + su.Ad; atol=ED_TOL_OBS)
+                    @test isapprox(ss.Ad, su.Gd + su.Ad; atol=ED_TOL_OBS)
+                    @test isapprox(ss.Gc, su.Gc - su.Ac; atol=ED_TOL_OBS)
+                    @test isapprox(ss.Ac, su.Gc - su.Ac; atol=ED_TOL_OBS)
+                end
+            end
         end
     end
 end

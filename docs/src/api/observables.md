@@ -23,6 +23,7 @@ evolve_mps
 dcorrelator
 dcorrelator_state
 dcorrelator_overlap
+su2su2_retarded
 sweep_dot
 ```
 

@@ -635,6 +635,14 @@ Return the four-component irreducible operator
 single basis `{|↑>, |↓>}`. The unit-modulus `s` is the eta-pairing phase.
 This is not an individual creation operator: charge SU(2) combines creation
 and annihilation components into one irreducible operator.
+
+For a charge-SU(2)-singlet ground state, one source family is sufficient for the
+normal retarded Green's function. Use `dcorrelator(...; block = :single)` with
+`op = s -> e_plus(...; s = s)` and a `phases` vector. If its output is
+`Q_ij(t) = -im*exp(im*E0*t)*K_ij(t)`, [`su2su2_retarded`](@ref) returns the
+spin-summed `GΣ_ij(t) = (s_i*s_j*Q_ij(t) - conj(Q_ij(t)))/2`. The single-spin
+Green's function is `GΣ/2`. The generic SU2U1 two-source normal assembly must
+not be applied unchanged to this IROP and its dual.
 """
 function e_plus(elt::Type{<:Number}, ::Type{SU2Irrep}, ::Type{SU2Irrep}; side=:L, s::Number=1)
     isapprox(abs(s), 1) || throw(ArgumentError("eta-pairing phase `s` must have unit modulus"))
@@ -661,7 +669,9 @@ end
 
 Return the dual of the four-component electron irreducible operator. This is
 not an individual annihilation operator; creation and annihilation components
-belong to the same charge-SU(2) multiplet.
+belong to the same charge-SU(2) multiplet. It is used in dual tensor
+contractions, not as a second independent source family for the normal
+retarded Green's function.
 """
 function e_min(elt::Type{<:Number}, spin_symmetry::Type{SU2Irrep}, charge_symmetry::Type{SU2Irrep}; side=:L, s::Number=1)
     if side === :L

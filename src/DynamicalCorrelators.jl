@@ -122,7 +122,7 @@ export fast_timestep!, fast_approximate!
 export Perioder, CPT, singleParticleGreenFunction, spectrum, densityofstates, GrandPotential, OrderParameters
 
 export CorrelationPlan, add_one_site!, add_two_site!, add_pairing!, raw_call_counts, correlator
-export evolve_mps, dcorrelator, dcorrelator_state, dcorrelator_overlap, sweep_dot
+export evolve_mps, dcorrelator, dcorrelator_state, dcorrelator_overlap, su2su2_retarded, sweep_dot
 export conductivity
 export fourier_kw, fourier_rw, fourier_rz, fourier_riw, static_structure_factor
 export LinearPrediction, LinearPredictionModel, fit_linear_prediction, extend_series, extrapolate_series, validation_error, pole_analysis

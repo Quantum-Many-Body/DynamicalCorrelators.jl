@@ -152,6 +152,106 @@ This two-call structure is intentional: the two expensive TDVP evolutions are
 `e^{-iHt} c_j^\dagger |0>` and `e^{-iHt} c_j |0>`. The overlaps for all
 measured sites are then obtained in sweeps.
 
+### Spin and charge SU(2): one irreducible-operator source family
+
+For a Hubbard Hamiltonian with both spin and charge SU(2) symmetry, the local
+electron operator is the four-component irreducible operator (IROP)
+
+```math
+\Psi_i =
+\begin{pmatrix}
+s_i c^\dagger_{i\uparrow} &
+c_{i\downarrow} &
+s_i c^\dagger_{i\downarrow} &
+-c_{i\uparrow}
+\end{pmatrix}^T ,
+```
+
+where `phases = eta_phases(lattice; s = :auto)` gives the staggering phases
+`phases[i] = s_i = ±1`. The tensor `e_plus(..., SU2Irrep, SU2Irrep; s = s_i)`
+represents this complete IROP, not an individual creation operator. Its dual
+`e_min(...)` is not an independent annihilation source family.
+
+Consequently, only one charged-state family is evolved for the normal retarded
+Green's function:
+
+```math
+|\Psi_j(t)\rangle = e^{-iHt}\Psi_j|0\rangle,\qquad
+K_{ij}(t) = \langle\Psi_i0|\Psi_j(t)\rangle
+= \langle\Psi_i0|e^{-iHt}\Psi_j|0\rangle .
+```
+
+For a charge-SU(2)-singlet ground state and the current real staggering phases,
+the **spin-summed** retarded Green's function is assembled as
+
+```math
+\boxed{
+G^R_{\Sigma,ij}(t) = -\frac{i}{2}
+\left[
+s_i s_j e^{+iE_0t}K_{ij}(t)
++ e^{-iE_0t}\overline{K_{ij}(t)}
+\right],\qquad t\geq 0 .
+}
+```
+
+Here `G^R_Σ = G^R_↑ + G^R_↓`, so the physical single-spin result is
+
+```math
+G^R_{\sigma,ij}(t) = \frac12 G^R_{\Sigma,ij}(t).
+```
+
+The phase and normalization follow from the two ordinary charged-state
+overlaps. With the spin sums understood, define
+
+```math
+C_{ij}(t) = \langle c_i0|e^{-iHt}c_j^\dagger0\rangle,\qquad
+A_{ij}(t) = \langle c_i0|e^{-iHt}c_j0\rangle .
+```
+
+The IROP components give `K_ij = s_i s_j C_ij + A_ij`, while particle-hole
+symmetry of the charge-singlet ground state gives `A_ij = s_i s_j C_ij`.
+Substitution into the two-term normal formula above yields the boxed assembly.
+In particular, neither `-i K_ij(t)` nor a single `e^{+iE_0t}` phase applied to
+`K_ij(t)` is the full retarded function. The factor `s_i s_j` multiplies only
+the first term.
+
+The time-split `block = :single` returns only the single-family quantity
+
+```math
+Q_{ij}(t) = -i e^{+iE_0t}K_{ij}(t).
+```
+
+Since `-conj(Q_ij) = -i e^{-iE_0t} conj(K_ij)`, the retarded assembly reduces to
+`GΣ_ij = (s_i*s_j*Q_ij - conj(Q_ij))/2`. This is implemented by
+[`su2su2_retarded`](@ref). A function operator constructs the site-specific
+IROP from its eta phase:
+
+```julia
+phases = eta_phases(lattice; s = :auto)
+Ψ = s -> e_plus(Float64, SU2Irrep, SU2Irrep; side = :L, s = s)
+
+Q = dcorrelator(gs, H, Ψ;
+    block = :single,
+    phases,
+    times,
+    tdvp1 = tdvp2,
+    tdvp2,
+)
+
+GΣ = su2su2_retarded(Q, phases)
+Gσ = GΣ / 2
+```
+
+This organization evolves `L` forward sources instead of the `2L` creation and
+annihilation sources used in the SU2U1 direct method. In the time-split scheme,
+it uses `2L` forward/backward states rather than `4L`. Passing the IROP and its
+dual as the two ordinary operators of the two-source `:normal` interface would
+mix the channels and double-count them.
+
+Weichselbaum's fully contracted four-component IROP convention,
+`G_σ = ⟨Ψ†‖Ψ⟩/4`, describes the same single-spin spectrum: that full
+contraction equals `4 G_σ = 2 G_Σ` in the present normalization.
+
 ## Gorkov Green's Function
 
 For Hamiltonians with pairing terms, particle number is not conserved and the
@@ -317,11 +417,11 @@ disk with `disk = true` (or a directory path) at large bond dimensions; see
 ## Time-Split Scheme and Production Runs
 
 All methods above evolve one charged ket through the full time grid — the
-direct scheme. For production-size runs, `dcorrelator(gs, H, op; block, ...)`
-(a three-positional-argument call with the required `block` keyword) selects
-the time-split (meet-in-the-middle) scheme instead: both sides of the
-operator sandwich are evolved to `t/2`, so every state is only evolved up to
-`tmax/2`, halving the peak entanglement and the accumulated truncation error:
+direct scheme. For production-size runs, a `dcorrelator` call with the required
+`block` keyword selects the time-split (meet-in-the-middle) scheme instead:
+both sides of the operator sandwich are evolved to `t/2`, so every state is only
+evolved up to `tmax/2`, halving the peak entanglement and accumulated truncation
+error. Two-family normal and Gorkov calls take both operators:
 
 ```julia
 gfxt = dcorrelator(gs, H, cp, cm; block = :normal, times, ...)
@@ -331,6 +431,20 @@ The phase/conjugation conventions match the direct method exactly, so the
 returned array is already the retarded Green's function — no greater/lesser
 post-summation is needed. The full `length(H) × length(H)` matrix of site
 pairs is computed at every recorded slice.
+
+A one-family calculation uses `block = :single` and omits the annihilation
+operator:
+
+```julia
+Q = dcorrelator(gs, H, op; block = :single, times, ...)
+```
+
+It returns `Q_ij(t) = -im*exp(im*E0*t)*K_ij(t)` for the chosen source family,
+without forming a retarded electron-plus-hole combination. This covers ordinary
+one-family correlations such as spin correlations. If `op` is a function, pass
+`phases = phases`; the source tensor at site `i` is `op(phases[i])`. The SU2SU2
+electron example above shows how to turn `Q` into its retarded Green's function
+with `su2su2_retarded`.
 
 For a full Nambu Green's function, compute the anomalous cross overlaps on top
 of the same creation and annihilation state families:
@@ -356,12 +470,13 @@ dcorrelator_state(gs, H, cp, cm;
     n = 3, approxalg, tdvp1, tdvp2)
 ```
 
-Both blocks use the same `4L` states; state IDs are creation bras `1:L`,
+Normal and Gorkov use the same `4L` states; state IDs are creation bras `1:L`,
 annihilation bras `L+1:2L`, creation kets `2L+1:3L`, and annihilation kets
-`3L+1:4L`. The blocks differ only in which overlaps the consumer assembles:
-`:normal` produces just the retarded Green's function (the G11 block),
-`:gorkov` the full Nambu matrix. Each job resumes from its own latest
-checkpoint and never waits for another state or for the overlap job.
+`3L+1:4L`. `:single` uses `2L` states: source bras `1:L` and source kets
+`L+1:2L`. The blocks differ only in which overlaps the consumer assembles:
+`:normal` produces the retarded Green's function, `:gorkov` the full Nambu
+matrix, and `:single` the one-family `Q` above. Each job resumes from its own
+latest checkpoint and never waits for another state or for the overlap job.
 
 Run one standalone overlap job on the same shared directory:
 

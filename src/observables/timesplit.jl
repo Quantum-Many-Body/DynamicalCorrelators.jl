@@ -12,20 +12,17 @@
 #   |e_i(τ)> = e^{+iHτ} c_i  |0>,   |d_j(τ)> = e^{-iHτ} c_j  |0>
 #
 # Every state is only evolved up to τ = tmax/2, halving the peak entanglement
-# and the accumulated truncation error compared to the direct method. The price
-# is an all-pairs overlap matrix per time slice and 4L resident states
-# (creation and annihilation families, each as backward bras and forward kets).
-# A normal call (block = :normal) forms only the two diagonal overlap families
-# and returns the retarded Green's function above; a Gorkov call
-# (block = :gorkov) uses the same 4L states and additionally forms the
-# anomalous cross overlaps, returning the full 2L × 2L Nambu matrix. Backward
-# evolution (e^{+iHτ}) is simply a TDVP step with negative dt; TDVP makes no
-# assumption on the sign of dt (its center-bond step already uses -dt/2
-# internally).
+# and the accumulated truncation error compared to the direct method. Normal
+# and Gorkov calls use 4L resident states (creation and annihilation families,
+# each as backward bras and forward kets). A single-family call uses 2L states
+# and returns -im * e^{+iE0t} * <a_i(t/2)|b_j(t/2)> without a retarded
+# electron-plus-hole assembly. Backward evolution (e^{+iHτ}) is simply a TDVP
+# step with negative dt; TDVP makes no assumption on the sign of dt (its
+# center-bond step already uses -dt/2 internally).
 
 """
-    dcorrelator(gs::FiniteNormalMPS, H::MPOHamiltonian, op::AbstractTensorMap,
-                anomalous::AbstractTensorMap; times, block, kwargs...)
+    dcorrelator(gs::FiniteNormalMPS, H::MPOHamiltonian, op,
+                anomalous=nothing; times, block, phases=nothing, kwargs...)
 
 Zero-temperature dynamical correlator with the time-split (meet-in-the-middle)
 scheme. Both sides of the operator sandwich are evolved to half the requested
@@ -35,37 +32,41 @@ time:
         gf[i, j, r] = -im * (e^{+i E0 tᵣ} * <a_i(tᵣ/2) | b_j(tᵣ/2)>
                            + e^{-i E0 tᵣ} * conj(<e_i(tᵣ/2) | d_j(tᵣ/2)>))
 
-with `|a_i(τ)> = e^{+iHτ} c†_i|0>`, `|b_j(τ)> = e^{-iHτ} c†_j|0>`,
-`|e_i(τ)> = e^{+iHτ} c_i|0>`, `|d_j(τ)> = e^{-iHτ} c_j|0>`. The
+    single (block = :single):
+        gf[i, j, r] = -im * e^{+i E0 tᵣ} * <a_i(tᵣ/2) | b_j(tᵣ/2)>
+
+For `:normal`, `|a_i(τ)> = e^{+iHτ} c†_i|0>`, `|b_j(τ)> = e^{-iHτ} c†_j|0>`,
+`|e_i(τ)> = e^{+iHτ} c_i|0>`, and `|d_j(τ)> = e^{-iHτ} c_j|0>`. The
 phase/conjugation conventions match the direct method exactly, so the returned
-array is already the retarded Green's function.
+array is already the retarded Green's function. `:normal` and `:gorkov` take
+`op = e_plus(...)` and `anomalous = e_min(...)` and evolve both source families.
+`:gorkov` additionally computes the anomalous cross overlaps and returns the
+full retarded `2L × 2L × length(record_indices)` Nambu array.
 
-The fourth positional `anomalous::AbstractTensorMap` (the annihilation
-operator, e.g. `e_min(...)`) unambiguously selects the time-split method; the
-direct methods take `id::Integer` or `indices::AbstractArray` as the fourth
-positional argument.
+`:single` evolves only the `op` family and returns the single-family expression
+above, not an electron-plus-hole retarded combination. It is suitable for
+ordinary one-family correlations such as spin correlations and for the complete
+SU2SU2 electron IROP. For the latter, use [`su2su2_retarded`](@ref) for the final
+retarded assembly.
 
-Both blocks take `op = e_plus(...)` and `anomalous = e_min(...)` and evolve the
-same creation and annihilation state families together. `block = :normal`
-computes only the two diagonal overlap families and returns the retarded
-`L × L × length(record_indices)` Green's function. `block = :gorkov`
-additionally computes the anomalous cross overlaps and returns the full
-retarded `2L × 2L × length(record_indices)` Nambu array, whose blocks use the
-same phase and sign conventions as the existing LNO direct-source assembly
-(its G11 block is exactly the `:normal` result). No additional full-time
-source evolution is needed.
+A tensor `op` is shared by all sites. With `:single`, `op` can instead be a
+function and `phases` a vector of site parameters; the source tensor at site `i`
+is then constructed once as `op(phases[i])`. For example,
+`op = s -> e_plus(Float64, SU2Irrep, SU2Irrep; side = :L, s = s)`.
 
 # Differences from the direct method
 - The full `length(H) × length(H)` matrix of site pairs is computed at every
   slice; there is no `indices` argument — any missing row or column leaves the
   correlator incomplete, so the method always computes the whole matrix.
-- Every call evolves `4 * length(H)` fat states (creation and annihilation
-  sources, each backward and forward). The TDVP environments dominate the
-  footprint; `disk = true` (or a directory) pages them to disk as usual, one
-  random subdirectory per state.
+- `:normal` and `:gorkov` evolve `4 * length(H)` fat states; `:single` evolves
+  `2 * length(H)` states. The TDVP environments dominate the footprint;
+  `disk = true` (or a directory) pages them to disk as usual, one random
+  subdirectory per state.
 
 # Keywords
-- `block::Symbol` (required): `:normal` or `:gorkov`.
+- `block::Symbol` (required): `:normal`, `:gorkov` or `:single`.
+- `phases`: site parameters for a function `op` in a `:single` call. Not used
+  by `:normal` or `:gorkov`.
 - `times = 0:0.05:5.0`: the correlator time grid. Internally the states evolve
   on `times ./ 2`, so the TDVP step is half the grid spacing.
 - `record_indices`: continuous window into `times`; evolution stops at the
@@ -79,12 +80,12 @@ source evolution is needed.
   thread pool and throttle only the memory-hungry phases, e.g.
   `parallel_charged ≈ 0.7 * RAM / per-compression-workspace`. During
   evolution the bra and ket families step forward as one merged pool of
-  `2 * length(H)` tasks, so a single slow state idles at most one slot
-  instead of stalling a whole family.
+  `2 * length(H)` tasks for `:single`, or `4 * length(H)` otherwise, so a slow
+  state idles at most one slot instead of stalling a whole family.
 - `chargedmps_path`: directory of cached charged states (default `nothing`
   = cache off). Files are named `<tag>_i=NNN.jld2` with the zero-padded
-  cache index NNN = site for the creation family and `L + site` for the
-  annihilation family, so one directory serves both blocks of the same
+  cache index NNN = site for the creation or single family and `L + site` for
+  the annihilation family, so one directory serves multiple blocks of the same
   model; `tag` is derived from `approxalg` (truncation, tol, maxiter). A
   present, readable file is used as-is: the cache is never validated
   against the model, `gs` or `op` — picking a matching directory is the
@@ -95,8 +96,8 @@ source evolution is needed.
   of the channel-split threaded Hamiltonian inside each matvec. With
   `nothing`, the cap is derived per phase as
   `max(1, Threads.nthreads() ÷ outer concurrency)`, so the chargedMPS phase
-  (few fat tasks) gets inner threading while the evolution phases (2L tasks
-  in flight) run their matvecs serially — outer × inner never exceeds the
+  (few fat tasks) gets inner threading while the evolution phases (2L states
+  for `:single`, 4L otherwise) run their matvecs serially — outer × inner never exceeds the
   thread pool. An integer overrides all phases with a fixed cap. The global
   cap is restored to its previous value when the call ends.
 - `save`, `gf_path`, `disk`, `n`, `approxalg`, `tdvp1`, `tdvp2`: same meaning
@@ -125,8 +126,8 @@ wall. These tables are the first place to look when a slice is slower than
 expected.
 
 Returns `gf :: Array{ComplexF64,3}` of size
-`(length(H), length(H), length(record_indices))` for `:normal`, or
-`(2length(H), 2length(H), length(record_indices))` for `:gorkov`. With `save = true`, each
+`(length(H), length(H), length(record_indices))` for `:normal` and `:single`,
+or `(2length(H), 2length(H), length(record_indices))` for `:gorkov`. With `save = true`, each
 recorded slice is appended to
 `gf_split_start=<t0>_end=<t1>_block=<block>.jld2` under `pro_<r>`, together
 with the grid metadata.
@@ -134,9 +135,11 @@ with the grid metadata.
 Note: the low-lying-state (Lehmann) removal of Sec. 7.3 is not wired into this
 method yet; it will arrive as a separate `dcorrelator` method.
 """
-function dcorrelator(gs::FiniteNormalMPS, H::MPOHamiltonian, op::AbstractTensorMap,
-                     anomalous::AbstractTensorMap;
+function dcorrelator(gs::FiniteNormalMPS, H::MPOHamiltonian,
+                     op::Union{AbstractTensorMap,Function},
+                     anomalous::Union{Nothing,AbstractTensorMap}=nothing;
                      block::Symbol,
+                     phases=nothing,
                      times::AbstractVector=0:0.05:5.0,
                      verbose::Bool=true,
                      save::Bool=true,
@@ -152,8 +155,18 @@ function dcorrelator(gs::FiniteNormalMPS, H::MPOHamiltonian, op::AbstractTensorM
                      approxalg=myDMRG2(),
                      tdvp1=myTDVP1(),
                      tdvp2=myTDVP2(; trunc=truncerror(; rtol=1e-3)))
-    block in (:normal, :gorkov) ||
-        throw(ArgumentError("block must be :normal or :gorkov, got :$block"))
+    block in (:normal, :gorkov, :single) ||
+        throw(ArgumentError("block must be :normal, :gorkov or :single, got :$block"))
+    if block === :single
+        anomalous === nothing || throw(ArgumentError("`block = :single` takes only `op`"))
+        if op isa Function
+            phases === nothing && throw(ArgumentError("`phases` is required when `op` is a function"))
+            length(phases) == length(H) || throw(ArgumentError("`phases` must have one entry per site"))
+        end
+    else
+        op isa AbstractTensorMap || throw(ArgumentError("`op` must be a tensor for `block = :$block`"))
+        anomalous isa AbstractTensorMap || throw(ArgumentError("`anomalous` is required for `block = :$block`"))
+    end
     parallel_charged >= 1 && parallel_tdvp2 >= 1 && parallel_tdvp1 >= 1 ||
         throw(ArgumentError("parallel_charged, parallel_tdvp2 and parallel_tdvp1 must all be >= 1"))
     hamiltonian_threads === nothing || hamiltonian_threads >= 1 ||
@@ -161,7 +174,7 @@ function dcorrelator(gs::FiniteNormalMPS, H::MPOHamiltonian, op::AbstractTensorM
     save && !isdir(gf_path) && mkpath(gf_path)
     L = length(H)
     nsource = _ts_nsource(L, block)
-    operators = (op, anomalous)
+    operators = block === :single ? (op,) : (op, anomalous)
     record_indices, record_first, record_last = _dcorrelator_record_window(times, record_indices)
     nrec = length(record_indices)
     gsenergy = expectation_value(gs, H)
@@ -205,7 +218,8 @@ function dcorrelator(gs::FiniteNormalMPS, H::MPOHamiltonian, op::AbstractTensorM
                     if !from_cache
                         Base.acquire(charged_sem)
                         try
-                            ψ = complex(chargedMPS(source_op, gs, site, approxalg; disk))
+                            site_op = _ts_source_operator(source_op, site, phases)
+                            ψ = complex(chargedMPS(site_op, gs, site, approxalg; disk))
                         finally
                             Base.release(charged_sem)
                         end
@@ -257,7 +271,7 @@ function dcorrelator(gs::FiniteNormalMPS, H::MPOHamiltonian, op::AbstractTensorM
         tdvp1_sem = Base.Semaphore(min(parallel_tdvp1, 2nsource))
         step_durations = Vector{Float64}(undef, 2nsource)
 
-        dest = ntuple(_ -> zeros(ComplexF64, L, L), block === :gorkov ? 4 : 2)
+        dest = ntuple(_ -> zeros(ComplexF64, L, L), block === :gorkov ? 4 : block === :single ? 1 : 2)
         if save
             jldopen(filename, "w") do f
                 f["times"] = times
@@ -279,6 +293,9 @@ function dcorrelator(gs::FiniteNormalMPS, H::MPOHamiltonian, op::AbstractTensorM
             if block === :gorkov
                 @timeit timer "slice 1 / overlaps" _ts_gorkov_overlap!(dest, bras, kets, L)
                 _ts_gorkov_assemble!(gf, dest, 1, gsenergy, times[1])
+            elseif block === :single
+                @timeit timer "slice 1 / overlaps" _ts_single_overlap!(dest, bras, kets, L)
+                _ts_single_assemble!(gf, dest, 1, gsenergy, times[1])
             else
                 @timeit timer "slice 1 / overlaps" _ts_normal_overlap!(dest, bras, kets, L)
                 _ts_normal_assemble!(gf, dest, 1, gsenergy, times[1])
@@ -317,6 +334,11 @@ function dcorrelator(gs::FiniteNormalMPS, H::MPOHamiltonian, op::AbstractTensorM
                     overlap_ns = time_ns() - overlap_start_ns
                     gc_overlap_after = _gc_stamp()
                     _ts_gorkov_assemble!(gf, dest, r, gsenergy, times[k])
+                elseif block === :single
+                    @timeit timer "overlaps" _ts_single_overlap!(dest, bras, kets, L)
+                    overlap_ns = time_ns() - overlap_start_ns
+                    gc_overlap_after = _gc_stamp()
+                    _ts_single_assemble!(gf, dest, r, gsenergy, times[k])
                 else
                     @timeit timer "overlaps" _ts_normal_overlap!(dest, bras, kets, L)
                     overlap_ns = time_ns() - overlap_start_ns
@@ -361,8 +383,14 @@ function dcorrelator(gs::FiniteNormalMPS, H::MPOHamiltonian, op::AbstractTensorM
     return gf
 end
 
-# both blocks use the creation and annihilation sources together
-_ts_nsource(L::Integer, block::Symbol) = 2L
+_ts_nsource(L::Integer, block::Symbol) = block === :single ? L : 2L
+
+_ts_source_operator(op::AbstractTensorMap, site::Integer, phases) = op
+function _ts_source_operator(op::Function, site::Integer, phases)
+    tensor = op(phases[site])
+    tensor isa AbstractTensorMap || throw(ArgumentError("`op(phase)` must return an AbstractTensorMap"))
+    return tensor
+end
 
 function _ts_state_spec(s::Integer, L::Integer, block::Symbol, op, anomalous)
     nsource = _ts_nsource(L, block)
@@ -373,6 +401,11 @@ function _ts_state_spec(s::Integer, L::Integer, block::Symbol, op, anomalous)
     source_op = operator_index == 1 ? op : anomalous
     return (; bra, site, operator_index, source_op,
             cache_index = (operator_index - 1) * L + site)
+end
+
+function _ts_single_overlap!(dest, bras, kets, L)
+    _ts_overlap!(dest[1], view(bras, 1:L), view(kets, 1:L))
+    return dest
 end
 
 function _ts_normal_overlap!(dest, bras, kets, L)
@@ -569,6 +602,42 @@ function _ts_overlap!(dest, bras, kets)
     return dest
 end
 
+function _ts_single_assemble!(gf, dest, r::Integer, gsenergy, t)
+    pf = exp(im * gsenergy * t)
+    for j in axes(dest[1], 2), i in axes(dest[1], 1)
+        gf[i, j, r] = -im * pf * dest[1][i, j]
+    end
+    return gf
+end
+
+"""
+    su2su2_retarded(Q::AbstractArray, phases::AbstractVector)
+
+Assemble the spin-summed SU(2)-spin × SU(2)-charge retarded Green's function
+from the output of `dcorrelator(...; block = :single)`. If
+`K_ij(t) = ⟨Ψ_i0|exp(-im*H*t)*Ψ_j0⟩`, the single-family output is
+`Q_ij(t) = -im*exp(im*E0*t)*K_ij(t)`. For real eta phases `s = phases`,
+
+    GΣ_ij(t) = (s_i*s_j*Q_ij(t) - conj(Q_ij(t))) / 2.
+
+`Q` can have size `(L, L)` or `(L, L, Nt)`. The result is
+`GΣ = G↑ + G↓`; divide it by two for the single-spin Green's function.
+"""
+function su2su2_retarded(Q::AbstractArray, phases::AbstractVector)
+    ndims(Q) in (2, 3) || throw(ArgumentError("`Q` must have two or three dimensions"))
+    L = length(phases)
+    size(Q, 1) == L && size(Q, 2) == L ||
+        throw(ArgumentError("the first two dimensions of `Q` must match `length(phases)`"))
+    all(s -> isreal(s) && isapprox(abs(s), 1), phases) ||
+        throw(ArgumentError("`phases` must contain real unit eta phases"))
+    eta = phases * transpose(phases)
+    if ndims(Q) == 2
+        return (eta .* Q .- conj.(Q)) ./ 2
+    end
+    eta = reshape(eta, L, L, 1)
+    return (eta .* Q .- conj.(Q)) ./ 2
+end
+
 # assemble one recorded normal slice with the same phase/conjugation
 # convention as the direct method: the retarded Green's function is
 # -im * (e^{+iE0 t} * <a_i|b_j> + e^{-iE0 t} * conj(<e_i|d_j>)), i.e. the
@@ -605,8 +674,8 @@ end
 # The directory encodes the model / gs / op / approxalg by convention and is
 # never validated against any of them: a present, readable file is used
 # as-is. Files are named `<tag>_i=NNN.jld2` with the zero-padded cache index
-# NNN = site (creation family) or L + site (annihilation family), so a single
-# directory serves both blocks of the same model.
+# NNN = site (creation or single family) or L + site (annihilation family), so
+# one directory can serve multiple blocks of the same model.
 
 # compact label for a truncation strategy (purely a filename tag)
 _trunc_label(t::TruncationByOrder) = "r$(t.howmany)"

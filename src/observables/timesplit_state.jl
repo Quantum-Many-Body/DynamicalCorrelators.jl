@@ -68,20 +68,24 @@ function _ts_load_state(workdir, r, s)
 end
 
 """
-    dcorrelator_state(gs, H, op, anomalous; state, block,
-                      times=0:0.05:5.0, workdir, kwargs...) -> Int
+    dcorrelator_state(gs, H, op, anomalous=nothing; state, block,
+                      phases=nothing, times=0:0.05:5.0, workdir, kwargs...) -> Int
 
 Evolve exactly one time-split state and checkpoint every recorded slice under
 `workdir`. The call is independent of every other state: it launches no worker
 processes, computes no overlaps, and never waits for other jobs.
 
-Both blocks use the same `4L` states: creation and annihilation sources occupy
-`1:L` and `L+1:2L` within each family, so `state = 1:4L` covers creation bras,
-annihilation bras, creation kets, and annihilation kets. The blocks differ only
-in what the standalone overlap consumer assembles: `block = :normal` produces
-just the retarded Green's function (the G11 block), while `block = :gorkov`
-produces the full Nambu matrix. `anomalous` is the annihilation operator (e.g.
-`e_min(...)`); both blocks need it.
+`:normal` and `:gorkov` use `4L` states: creation and annihilation sources occupy
+`1:L` and `L+1:2L` within each direction, so `state = 1:4L` covers creation bras,
+annihilation bras, creation kets, and annihilation kets. `anomalous` is the
+annihilation operator (e.g. `e_min(...)`). `:single` uses `2L` states: source
+bras are `1:L` and source kets are `L+1:2L`; no `anomalous` operator is needed.
+Its output is the single-family `-im*exp(im*E0*t)*K` expression, not the
+retarded electron-plus-hole combination.
+
+For `:single`, a function `op` is evaluated as `op(phases[i])` to construct the
+source tensor at site `i`. A tensor `op` is shared by all sites. The function is
+reconstructed by each state script and is not serialized into the checkpoint.
 
 `times`, `record_indices`, `n`, and `L` are guarded by `meta/config.jld2`.
 Model, ground-state, operator, and algorithm choices follow the `workdir` and
@@ -93,9 +97,11 @@ remains single-threaded by default; `hamiltonian_threads` controls the internal
 Hamiltonian fan-out and defaults to `Threads.nthreads()`.
 """
 function dcorrelator_state(gs::FiniteNormalMPS, H::MPOHamiltonian,
-                           op::AbstractTensorMap, anomalous::AbstractTensorMap;
+                           op::Union{AbstractTensorMap,Function},
+                           anomalous::Union{Nothing,AbstractTensorMap}=nothing;
                            state::Integer,
                            block::Symbol,
+                           phases=nothing,
                            times::AbstractVector=0:0.05:5.0,
                            workdir::AbstractString,
                            chargedmps_path::Union{Nothing,AbstractString}=nothing,
@@ -107,8 +113,18 @@ function dcorrelator_state(gs::FiniteNormalMPS, H::MPOHamiltonian,
                            tdvp2=myTDVP2(; trunc=truncerror(; rtol=1e-3)),
                            hamiltonian_threads::Integer=Threads.nthreads(),
                            verbose::Bool=true)
-    block in (:normal, :gorkov) || throw(ArgumentError(
-        "block must be :normal or :gorkov, got :$block"))
+    block in (:normal, :gorkov, :single) || throw(ArgumentError(
+        "block must be :normal, :gorkov or :single, got :$block"))
+    if block === :single
+        anomalous === nothing || throw(ArgumentError("`block = :single` takes only `op`"))
+        if op isa Function
+            phases === nothing && throw(ArgumentError("`phases` is required when `op` is a function"))
+            length(phases) == length(H) || throw(ArgumentError("`phases` must have one entry per site"))
+        end
+    else
+        op isa AbstractTensorMap || throw(ArgumentError("`op` must be a tensor for `block = :$block`"))
+        anomalous isa AbstractTensorMap || throw(ArgumentError("`anomalous` is required for `block = :$block`"))
+    end
     hamiltonian_threads >= 1 || throw(ArgumentError("hamiltonian_threads must be >= 1"))
     L = length(H)
     nstates = 2_ts_nsource(L, block)
@@ -138,7 +154,8 @@ function dcorrelator_state(gs::FiniteNormalMPS, H::MPOHamiltonian,
                                     spec.cache_index))
             origin = ψ === nothing ? "computed" : "cache"
             if ψ === nothing
-                ψ = complex(chargedMPS(spec.source_op, gs, spec.site, approxalg; disk))
+                site_op = _ts_source_operator(spec.source_op, spec.site, phases)
+                ψ = complex(chargedMPS(site_op, gs, spec.site, approxalg; disk))
                 chargedmps_path === nothing || _charged_cache_save(
                     _charged_cache_file(chargedmps_path, _charged_alg_tag(approxalg),
                                         spec.cache_index), ψ, spec.site, approxalg)
