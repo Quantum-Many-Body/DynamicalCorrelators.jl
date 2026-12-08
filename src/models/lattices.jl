@@ -187,6 +187,53 @@ function Custom(lattice::QLattice; norbit=1)
     return Custom(lattice, indeces)
 end
 
+"""
+    eta_phases(lattice::CustomLattice; s=:auto)
+
+Return one eta-pairing phase per MPS site. With `s=:auto`, construct a
+nearest-neighbor bipartite coloring. An explicit vector `s` is interpreted in
+MPS site order and must have unit-modulus entries.
+"""
+function eta_phases(lattice::CustomLattice; s=:auto)
+    all(length(index) == 1 for index in lattice.indices) ||
+        throw(ArgumentError("SU2×SU2 currently requires one orbital per lattice site"))
+    N = sum(length, lattice.indices)
+    if s !== :auto
+        s isa AbstractVector || throw(ArgumentError("`s` must be `:auto` or a vector of phases"))
+        length(s) == N || throw(DimensionMismatch("length(s)=$(length(s)) does not match the $N MPS sites"))
+        all(isapprox(abs(x), 1) for x in s) ||
+            throw(ArgumentError("all eta-pairing phases must have unit modulus"))
+        return collect(s)
+    end
+
+    links = twosite_bonds(lattice, 1, 1; neighbors=Neighbors(1=>1))
+    adjacency = [Int[] for _ in 1:N]
+    for (i, j) in links
+        push!(adjacency[i], j)
+        push!(adjacency[j], i)
+    end
+    phases = zeros(Int, N)
+    for root in 1:N
+        iszero(phases[root]) || continue
+        phases[root] = 1
+        queue = [root]
+        head = 1
+        while head <= length(queue)
+            i = queue[head]
+            head += 1
+            for j in adjacency[i]
+                if iszero(phases[j])
+                    phases[j] = -phases[i]
+                    push!(queue, j)
+                elseif phases[j] != -phases[i]
+                    throw(ArgumentError("the hopping graph is not bipartite; specify a compatible `s` explicitly"))
+                end
+            end
+        end
+    end
+    return phases
+end
+
 
 """
     snake_2D(directions, orders)

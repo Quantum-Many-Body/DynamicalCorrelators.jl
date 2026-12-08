@@ -98,7 +98,7 @@ include("observables/timesplit_state.jl")
 include("observables/timesplit_overlap.jl")
 
 # ── exports ──
-export CustomLattice, BilayerSquare, Square, Custom, twosite_bonds, onesite_bonds, find_position, snake_2D, regroup_by_basis, kitaev_bonds
+export CustomLattice, BilayerSquare, Square, Custom, twosite_bonds, onesite_bonds, find_position, snake_2D, regroup_by_basis, kitaev_bonds, eta_phases
 export BravaisCell2D, Supercell2D, TwistedTranslation, MomentumGeometry, MomentumCut, MomentumSegment, MomentumPoint
 export brillouin_zone, allowed_cuts, bz_segments, allowed_points, is_allowed, nearest_cut, momentum_plot
 export hubbard, extended_hubbard, hubbard_bilayer_2band, kitaev_hubbard, heisenberg_model, JKGGp_model

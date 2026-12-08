@@ -624,6 +624,95 @@ end
 
 #===========================================================================================
     spin 1/2 fermions
+    fℤ₂ × SU(2) spin × SU(2) charge fermions
+===========================================================================================#
+"""
+    e_plus(elt::Type{<:Number}, ::Type{SU2Irrep}, ::Type{SU2Irrep}; side=:L, s=1)
+    fℤ₂ × SU(2) spin × SU(2) charge electron operator
+
+Return the four-component irreducible operator
+`(s*c↑†, c↓, s*c↓†, -c↑)` in the local even basis `{s*|↑↓>, |0>}` and
+single basis `{|↑>, |↓>}`. The unit-modulus `s` is the eta-pairing phase.
+This is not an individual creation operator: charge SU(2) combines creation
+and annihilation components into one irreducible operator.
+"""
+function e_plus(elt::Type{<:Number}, ::Type{SU2Irrep}, ::Type{SU2Irrep}; side=:L, s::Number=1)
+    isapprox(abs(s), 1) || throw(ArgumentError("eta-pairing phase `s` must have unit modulus"))
+    I = FermionParity ⊠ SU2Irrep ⊠ SU2Irrep
+    pspace = Vect[I]((0,0,1//2)=>1, (1,1//2,0)=>1)
+    vspace = Vect[I]((1,1//2,1//2)=>1)
+    if side == :L
+        e⁺ = zeros(elt, pspace ← pspace ⊗ vspace)
+        block(e⁺, I(1,1//2,0)) .= -s*sqrt(2)
+        block(e⁺, I(0,0,1//2)) .= -sqrt(2)
+    elseif side == :R
+        E = e_plus(elt, SU2Irrep, SU2Irrep; side=:L, s=s)
+        F = isomorphism(storagetype(E), vspace, flip(vspace))
+        @planar e⁺[-1 -2; -3] := E[-2; 1 2] * τ[1 2; 3 -3] * F[3; -1]
+    else
+        throw(ArgumentError("invalid side `:$side`, expected `:L` or `:R`"))
+    end
+    return e⁺
+end
+
+"""
+    e_min(elt::Type{<:Number}, ::Type{SU2Irrep}, ::Type{SU2Irrep}; side=:L, s=1)
+    fℤ₂ × SU(2) spin × SU(2) charge dual electron operator
+
+Return the dual of the four-component electron irreducible operator. This is
+not an individual annihilation operator; creation and annihilation components
+belong to the same charge-SU(2) multiplet.
+"""
+function e_min(elt::Type{<:Number}, spin_symmetry::Type{SU2Irrep}, charge_symmetry::Type{SU2Irrep}; side=:L, s::Number=1)
+    if side === :L
+        E = e_plus(elt, spin_symmetry, charge_symmetry; side=:L, s=s)'
+        F = isomorphism(storagetype(E), flip(space(E, 2)), space(E, 2))
+        @planar e⁻[-1; -2 -3] := E[-1 1; -2] * F[-3; 1]
+    elseif side === :R
+        e⁻ = permute(e_plus(elt, spin_symmetry, charge_symmetry; side=:L, s=s)',
+                    ((2, 1), (3,)))
+    else
+        throw(ArgumentError("invalid side `:$side`, expected `:L` or `:R`"))
+    end
+    return e⁻
+end
+
+"""
+    onsiteCoulomb(elt::Type{<:Number}, ::Type{SU2Irrep}, ::Type{SU2Irrep})
+    fℤ₂ × SU(2) spin × SU(2) charge onsite Coulomb interaction
+
+Return the particle-hole-symmetric onsite operator `[(n-1)^2-1]/2`.
+Multiplying by `U` gives `U*n↑*n↓ - U*n/2`, the half-filled Hubbard
+onsite term with `mu=U/2`. This is a charge-SU(2) scalar; `n↑*n↓` alone is not.
+"""
+function onsiteCoulomb(elt::Type{<:Number}, ::Type{SU2Irrep}, ::Type{SU2Irrep})
+    I = FermionParity ⊠ SU2Irrep ⊠ SU2Irrep
+    pspace = Vect[I]((0,0,1//2)=>1, (1,1//2,0)=>1)
+    Q2 = zeros(elt, pspace ← pspace)
+    block(Q2, I(0,0,1//2)) .= 1
+    return (Q2 - id(elt, pspace))/2
+end
+
+"""
+    hopping(elt::Type{<:Number}, ::Type{SU2Irrep}, ::Type{SU2Irrep}; s=(1,-1))
+    fℤ₂ × SU(2) spin × SU(2) charge hopping term
+
+Return the complete Hermitian hopping operator for a bond whose left and right
+sites carry the eta phases in the two-element tuple `s`. The four-component
+electron IROP already includes the Hermitian-conjugate terms, so no additional
+h.c. term should be added.
+"""
+function hopping(elt::Type{<:Number}, ::Type{SU2Irrep}, ::Type{SU2Irrep}; s=(1,-1))
+    length(s) == 2 || throw(ArgumentError("`s` must contain the two bond-site phases"))
+    sl, sr = s
+    isapprox(sl + sr, 0) || throw(ArgumentError("the two eta phases must satisfy sl + sr = 0"))
+    left = e_plus(elt, SU2Irrep, SU2Irrep; side=:L, s=sl)
+    right = e_min(elt, SU2Irrep, SU2Irrep; side=:R, s=sr)
+    return -contract_twosite(left, right)
+end
+
+#===========================================================================================
+    spin 1/2 fermions
     fℤ₂ × SU(2) fermions
 ===========================================================================================#
 """

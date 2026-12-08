@@ -91,6 +91,33 @@ function hubbard(elt::Type{<:Number}, ::Type{SU2Irrep}, ::Type{U1Irrep},
 end
 
 """
+    hubbard(elt::Type{<:Number}, ::Type{SU2Irrep}, ::Type{SU2Irrep},
+                    lattice::CustomLattice; t=1.0, t2=0.0, th=0.0, th2=0.0,
+                    U=6.0, mu=U/2, s=:auto)
+    fℤ₂ × SU(2) spin × SU(2) charge particle-hole-symmetric Hubbard model
+
+The onsite term is `U*[(n-1)^2-1]/2`, corresponding to `mu=U/2` at half
+filling. `s` supplies one eta phase per MPS site, or `:auto` for bipartite
+coloring. Every nonzero hopping is checked against `s[i]+s[j]==0`.
+"""
+function hubbard(elt::Type{<:Number}, ::Type{SU2Irrep}, ::Type{SU2Irrep},
+                        lattice::CustomLattice; t=1.0, t2=0.0, th=0.0, th2=0.0,
+                        U=6.0, mu=U/2, s=:auto)
+    all(isreal, (t, t2, th, th2, U, mu)) ||
+        throw(ArgumentError("SU2×SU2 Hubbard currently requires real parameters"))
+    isapprox(mu, U/2) ||
+        throw(ArgumentError("charge SU(2) requires mu=U/2"))
+    phases = eta_phases(lattice; s=s)
+    onc = onsiteCoulomb(elt, SU2Irrep, SU2Irrep)
+    hop1 = (i, j) -> hopping(elt, SU2Irrep, SU2Irrep; s=(phases[i], phases[j]))
+    terms = hubbard_terms(lattice; hop1=hop1, hop2=0, onc=onc, num=0,
+        t=t, t2=t2, th=th, th2=th2, U=U, mu=0.0, phases=phases)
+    I = ProductSector{Tuple{FermionParity, SU2Irrep, SU2Irrep}}
+    pspace = Vect[I]((0,0,1//2)=>1, (1,1//2,0)=>1)
+    return FiniteMPOHamiltonian(fill(pspace, sum(length,lattice.indices)), terms...)
+end
+
+"""
     hubbard(elt::Type{<:Number}, ::Type{SU2Irrep}, lattice::CustomLattice; kwargs...)
     fℤ₂ × SU(2) Hubbard model
         default parameters: t=0.0, t2=0.0, th=0.0, th2=0.0, U=0.0, se=0.0, dw=0.0, mu=0.0
@@ -108,39 +135,57 @@ function hubbard(elt::Type{<:Number}, ::Type{SU2Irrep},
     return FiniteMPOHamiltonian(fill(pspace, sum(length,lattice.indices)), terms...)
 end
 
+_hop_at(hop, bond) = hop
+_hop_at(hop::Function, bond) = hop(bond...)
+
+function _push_hopping_term!(terms, bond, hop1, hop2, amplitude, phases)
+    !isnothing(phases) && iszero(amplitude) && return nothing
+    if !isnothing(phases)
+        i, j = bond
+        isapprox(phases[i] + phases[j], 0; atol=1e-12, rtol=1e-12) ||
+            throw(ArgumentError("eta phases on hopping bond $bond do not satisfy s[i]+s[j]=0"))
+    end
+    if hop2 isa Number && iszero(hop2)
+        push!(terms, bond=>amplitude*_hop_at(hop1, bond))
+    else
+        push!(terms, bond=>amplitude*_hop_at(hop1, bond)+amplitude'*_hop_at(hop2, bond))
+    end
+    return nothing
+end
+
 function hubbard_terms(lattice::CustomLattice; hop1, hop2, onc, num, sld=0, sl=0,
-                        t=0.0, t2=0.0, th=0.0, th2=0.0, U=0.0, se=0.0, dw=0.0, mu=0.0)
+                        t=0.0, t2=0.0, th=0.0, th2=0.0, U=0.0, se=0.0, dw=0.0, mu=0.0, phases=nothing)
     terms = []
     if length(lattice.lattice[1]) == 3
         tb = twosite_bonds(lattice, 1, 1; intralayer=true, neighbors=Neighbors(1=>Neighbors(lattice.lattice, 2)[1]))
         tb2 = twosite_bonds(lattice, 1, 1; intralayer=true, neighbors=Neighbors(2=>Neighbors(lattice.lattice, 2)[2]))
         for i in eachindex(tb)
-            push!(terms, tb[i]=>t*hop1+t'*hop2)
+            _push_hopping_term!(terms, tb[i], hop1, hop2, t, phases)
         end
         if !iszero(t2)
             for i in eachindex(tb2)
-                push!(terms, tb2[i]=>t2*hop1+t2'*hop2)
+                _push_hopping_term!(terms, tb2[i], hop1, hop2, t2, phases)
             end
         end
         tf = twosite_bonds(lattice, 1, 1; intralayer=false, neighbors=Neighbors(1=>Neighbors(lattice.lattice, 2)[1]))
         tf2 = twosite_bonds(lattice, 1, 1; intralayer=false, neighbors=Neighbors(2=>Neighbors(lattice.lattice, 2)[2]))
         for i in eachindex(tf)
-            push!(terms, tf[i]=>th*hop1+th'*hop2)
+            _push_hopping_term!(terms, tf[i], hop1, hop2, th, phases)
         end
         if !iszero(th2)
             for i in eachindex(tf2)
-                push!(terms, tf2[i]=>th2*hop1+th2'*hop2)
+                _push_hopping_term!(terms, tf2[i], hop1, hop2, th2, phases)
             end
         end
     elseif length(lattice.lattice[1]) == 2
         tb = twosite_bonds(lattice, 1, 1; neighbors=Neighbors(1=>Neighbors(lattice.lattice, 2)[1]))
         tb2 = twosite_bonds(lattice, 1, 1; neighbors=Neighbors(2=>Neighbors(lattice.lattice, 2)[2]))
         for i in eachindex(tb)
-            push!(terms, tb[i]=>t*hop1+t'*hop2)
+            _push_hopping_term!(terms, tb[i], hop1, hop2, t, phases)
         end
         if !iszero(t2)
             for i in eachindex(tb2)
-                push!(terms, tb2[i]=>t2*hop1+t2'*hop2)
+                _push_hopping_term!(terms, tb2[i], hop1, hop2, t2, phases)
             end
         end
         if !iszero(se)

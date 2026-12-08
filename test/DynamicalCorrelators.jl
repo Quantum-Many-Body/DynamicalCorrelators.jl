@@ -225,6 +225,68 @@ end
     end
 end
 
+@testset "SU2×SU2 fermion IROP" begin
+    for s in (1, -1, im)
+        elt = typeof(s) <: Complex ? ComplexF64 : Float64
+        cpl = e_plus(elt, SU2Irrep, SU2Irrep; side=:L, s=s)
+        cmr = e_min(elt, SU2Irrep, SU2Irrep; side=:R, s=s)
+        cml = e_min(elt, SU2Irrep, SU2Irrep; side=:L, s=s)
+        cpr = e_plus(elt, SU2Irrep, SU2Irrep; side=:R, s=s)
+
+        # Dense physical order: (s|D>, |0>, |up>, |down>). IROP order:
+        # (s*c_up†, c_down, s*c_down†, -c_up).
+        expected = zeros(elt, 4, 4, 4)
+        expected[3, 2, 1] = s
+        expected[1, 4, 1] = 1
+        expected[2, 4, 2] = 1
+        expected[3, 1, 2] = -s
+        expected[4, 2, 3] = s
+        expected[1, 3, 3] = -1
+        expected[2, 3, 4] = -1
+        expected[4, 1, 4] = -s
+        @test convert(Array, cpl) ≈ expected
+
+        eye = Matrix{elt}(I, 4, 4)
+        for A in (expected, convert(Array, cml)), i in 1:4, j in 1:4
+            Ai = A[:, :, i]
+            Aj = A[:, :, j]
+            @test Ai * Aj' + Aj' * Ai ≈ (i == j) * eye
+        end
+
+        n1 = contract_onesite(cpl, cmr)
+        n2 = contract_onesite(cml, cpr)
+        id = isomorphism(codomain(n1), domain(n1))
+        @test n1 - n2 ≈ 4 * id
+        @test norm(cpr) ≈ norm(cpl)
+        @test norm(cmr) ≈ norm(cml)
+    end
+    @test_throws ArgumentError e_plus(Float64, SU2Irrep, SU2Irrep; s=0)
+    @test_throws ArgumentError e_min(Float64, SU2Irrep, SU2Irrep; s=0)
+    @test_throws ArgumentError e_plus(Float64, SU2Irrep, SU2Irrep; side=:X)
+    @test_throws ArgumentError e_min(Float64, SU2Irrep, SU2Irrep; side=:X)
+
+    onsite = onsiteCoulomb(Float64, SU2Irrep, SU2Irrep)
+    expected = Matrix(Diagonal([0.0, 0.0, -0.5, -0.5]))
+    @test convert(Array, onsite) ≈ expected
+end
+
+@testset "SU2×SU2 Hubbard construction" begin
+    chain = Custom(Lattice([0.0, 0.0], [1.0, 0.0]))
+    @test eta_phases(chain; s=:auto) == [1, -1]
+    H = hubbard(Float64, SU2Irrep, SU2Irrep, chain; t=-1.0, U=8.0, s=:auto)
+    @test length(H) == 2
+    @test_throws ArgumentError hopping(Float64, SU2Irrep, SU2Irrep; s=(1, 1))
+    @test_throws ArgumentError hubbard(Float64, SU2Irrep, SU2Irrep, chain;
+        t=-1.0, U=8.0, mu=0.0, s=:auto)
+    @test_throws ArgumentError eta_phases(chain; s=[1, 0])
+
+    triangle = Custom(Lattice([0.0, 0.0], [1.0, 0.0], [0.5, sqrt(3)/2]))
+    @test_throws ArgumentError eta_phases(triangle; s=:auto)
+    chain4 = Custom(Lattice([0.0, 0.0], [1.0, 0.0], [2.0, 0.0], [3.0, 0.0]))
+    @test_throws ArgumentError hubbard(Float64, SU2Irrep, SU2Irrep, chain4;
+        t=-1.0, t2=-0.1, U=8.0, s=:auto)
+end
+
 @testset "Hamiltonian" begin
     unitcell = Lattice([0.0, 0.0]; vectors=[[1, 0], [0, 1]])
     lattice₁ = Lattice(unitcell, (2, 2), ('o', 'o'))
@@ -1030,5 +1092,108 @@ end
         @test occursin("resuming sweep 1 from right position 5", out)
         @test abs(dot(ψe2, ψref)) ≈ norm(ψe2) * norm(ψref) atol = 1e-8
         @test !isdir(joinpath(updates5, "run.jld2.updates.d"))
+    end
+end
+
+
+const SU2SU2_SECTOR = FermionParity ⊠ SU2Irrep ⊠ SU2Irrep
+
+function su2su2_bond_space(k)
+    entries = Pair{SU2SU2_SECTOR, Int}[]
+    for parity in 0:1, spin in 0:(1//2):(k//2), charge in 0:(1//2):(k//2)
+        isodd(Int(2 * spin)) == (parity == 1) || continue
+        mod(Int(2 * charge), 2) == mod(k - parity, 2) || continue
+        push!(entries, SU2SU2_SECTOR(parity, spin, charge) => 1)
+    end
+    return Vect[SU2SU2_SECTOR](entries...)
+end
+
+function su2su2_test_cases()
+    chain_coords = [[Float64(i), 0.0] for i in 0:7]
+    chain_bonds = [(i, i + 1) for i in 1:7]
+    chain_phases = [isodd(i) ? 1 : -1 for i in 1:8]
+
+    square_coords = [[Float64(x), Float64(y)] for x in 0:1 for y in 0:3]
+    square_bonds = Tuple{Int, Int}[]
+    for i in 1:8, j in (i + 1):8
+        sum(abs.(square_coords[i] - square_coords[j])) == 1 && push!(square_bonds, (i, j))
+    end
+    square_phases = [isodd(Int(r[1] + r[2])) ? -1 : 1 for r in square_coords]
+
+    a1 = [sqrt(3), 0.0]
+    a2 = [sqrt(3) / 2, 3 / 2]
+    δ = [sqrt(3) / 2, 1 / 2]
+    honeycomb_coords = Vector{Vector{Float64}}()
+    honeycomb_phases = Int[]
+    A = zeros(Int, 2, 2)
+    B = zeros(Int, 2, 2)
+    for mx in 1:2, my in 1:2
+        r = (mx - 1) * a1 + (my - 1) * a2
+        A[mx, my] = length(honeycomb_coords) + 1
+        push!(honeycomb_coords, r)
+        push!(honeycomb_phases, 1)
+        B[mx, my] = length(honeycomb_coords) + 1
+        push!(honeycomb_coords, r + δ)
+        push!(honeycomb_phases, -1)
+    end
+    honeycomb_bonds = Tuple{Int, Int}[]
+    for mx in 1:2, my in 1:2
+        push!(honeycomb_bonds, (A[mx, my], B[mx, my]))
+        mx < 2 && push!(honeycomb_bonds, (A[mx + 1, my], B[mx, my]))
+        my < 2 && push!(honeycomb_bonds, (A[mx, my + 1], B[mx, my]))
+    end
+
+    return (
+        chain=(coords=chain_coords, bonds=chain_bonds, phases=chain_phases,
+            reference=-34.42083140003747),
+        square=(coords=square_coords, bonds=square_bonds, phases=square_phases,
+            reference=-35.025922805690726),
+        honeycomb=(coords=honeycomb_coords, bonds=honeycomb_bonds, phases=honeycomb_phases,
+            reference=-34.602902459767726),
+    )
+end
+
+function su2su2_dmrg(coords, phases)
+    custom = Custom(Lattice(coords...))
+    N = length(coords)
+    H = hubbard(Float64, SU2Irrep, SU2Irrep, custom; t=-1.0, U=8.0, s=phases)
+    pspace = Vect[SU2SU2_SECTOR]((0, 0, 1//2) => 1, (1, 1//2, 0) => 1)
+    ψ0 = FiniteMPS(rand, ComplexF64, fill(pspace, N), [su2su2_bond_space(k) for k in 1:(N - 1)])
+    alg = DynamicalCorrelators._default_alg_eigsolve(48; tol=1e-10, eager=false)
+    ψ, envs, E = dmrg2!(ψ0, H, [32, 64, 128, 256]; save=false, verbose=false,
+        alg_eigsolve=alg, etol=1e-10, max_tailsweeps=20)
+    return E
+end
+
+function su2su2_ed(coords)
+    N = length(coords)
+    lattice = Lattice(coords...)
+    hilbert = Hilbert(site => Fock{:f}(1, 2) for site in 1:N)
+    terms = (Hopping(:t, -1.0, 1), Hubbard(:U, 8.0), Onsite(:mu, -4.0))
+    ed = ED(lattice, hilbert, terms, ℕ(N))
+    return eigen(ed; nev=1).values[1]
+end
+
+@testset "SU2×SU2 Hubbard open lattices" begin
+    for (name, case) in pairs(su2su2_test_cases())
+        @testset "$name" begin
+            coords, mbonds, phases, reference = case
+            N = length(coords)
+            @test N == 8
+            custom = Custom(Lattice(coords...))
+            @test eta_phases(custom; s=:auto) == phases
+            qbonds = Set(
+                (min(b.points[1].site, b.points[2].site), max(b.points[1].site, b.points[2].site))
+                for b in bonds(custom.lattice, Neighbors(1=>1))
+            )
+            @test qbonds == Set((min(i, j), max(i, j)) for (i, j) in mbonds)
+
+            Eed = su2su2_ed(coords)
+            E = su2su2_dmrg(coords, phases)
+            error = abs(E - Eed)
+            @test isapprox(Eed, reference; atol=1e-10, rtol=1e-12)
+            @test isapprox(E, Eed; atol=1e-10, rtol=1e-12)
+            @printf("SU2SU2 %-9s N=%d U=8 |ΔE|=%.2e\n", name, N, error)
+        end
     end
 end
