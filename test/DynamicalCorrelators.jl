@@ -1274,15 +1274,17 @@ end
                         @test isapprox(data.Gc, data.Gd; atol=ED_TOL_OBS)
                         @test isapprox(data.Ac, -data.Ad; atol=ED_TOL_OBS)
                     end
+                    # The full SU2SU2 IROP obeys the same fermionic exchange
+                    # sign between the tensor correlator and charged-state dot.
                     @test isapprox(ss.Gc, ss.Gd; atol=ED_TOL_OBS)
-                    @test isapprox(ss.Ac, ss.Ad; atol=ED_TOL_OBS)
+                    @test isapprox(ss.Ac, -ss.Ad; atol=ED_TOL_OBS)
 
                     # The full SU2SU2 IROP overlap is Gd+Ad, equivalently
                     # Gc-Ac with the current tensor-correlator convention.
                     @test isapprox(ss.Gd, su.Gd + su.Ad; atol=ED_TOL_OBS)
                     @test isapprox(ss.Ad, su.Gd + su.Ad; atol=ED_TOL_OBS)
                     @test isapprox(ss.Gc, su.Gc - su.Ac; atol=ED_TOL_OBS)
-                    @test isapprox(ss.Ac, su.Gc - su.Ac; atol=ED_TOL_OBS)
+                    @test isapprox(ss.Ac, -(su.Gc - su.Ac); atol=ED_TOL_OBS)
                 end
             end
         end
